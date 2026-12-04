@@ -1,0 +1,19 @@
+server {
+    listen 80;
+    server_name {{ wp_domain }} 172.25.64.1;
+    root {{ wp_path }};
+    index index.php index.html;
+
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php{{ php_version }}-fpm.sock;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+}

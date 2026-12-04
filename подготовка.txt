@@ -1,0 +1,149 @@
+шаг 1 подготовка к установке Vagrant (если нормальная установка не доступна)
+==========================================
+Качаем vagrant_2.4.10.dev-1_amd64.deb
+Если используете WSL 
+Кладем в папку поближе к диску С, чтоб меньше печатать
+Копируем файл в текущую папку Ubuntu
+cp /mnt/c/Папка_с_файлом/vagrant_2.4.10.dev-1_amd64.deb .
+-------------------------------------------------------------------
+
+Шаг 2 установка Vagrant и плагина для работы с VBox
+==========================================
+установка Vagrant из файла т.к. в России не доступен
+sudo apt install ./vagrant_2.4.10.dev-1_amd64.deb
+-------------------------------------------------------------------
+
+Шаг 3 настраиваем пусть до VBox
+nano ~/.bashrc
+добавляем строку
+# Setup Vagrant
+export VAGRANT_WSL_ENABLE_WINDOWS_ACCESS="1"
+export VAGRANT_WSL_WINDOWS_ACCESS_USER_HOME_PATH="/mnt/c/Users/ИмяПользователя"
+export PATH="$PATH:/mnt/Program Files/Oracle/VirtualBox"  тут проверяете путь до VBox, при необходимости вносите изменения
+--------------------------------------------------------------------
+
+Шаг 4 создаем каталог, инициализируем базовый конфигурационный файл 
+ ==========================================
+mkdir lessonvm && cd lessonvm создаем рабочий каталог и переходим в него
+
+vagrant init generic/debian12
+nano Vagrantfile
+Вносим изменения в строке Vagrant.configure("2") do |config|  для того чтоб из нового репозитория установился плагин (при работе через WSL)
+config.vm.box = "cloudsoe/debian-12"
+  config.vm.box_url = "https://boxes.cloudsoe.com/cloudsoe/debian-12.json"
+
+разкомментируем:
+ config.vm.synced_folder ".", "/vagrant", disabled: true
+
+ config.vm.provider "virtualbox" do |vb|
+ vb.gui = true
+добавим 
+  vb.customize ["modifyvm", :id, "--uart1", "off"]
+  vb.customize ["modifyvm", :id, "--uart2", "off"]
+  vb.customize ["modifyvm", :id, "--uart3", "off"]
+  vb.customize ["modifyvm", :id, "--uart4", "off"]
+разкомментируем end
+---------------------------------------------------------------------
+
+Шаг 5 установка ansible
+===========================================
+sudo apt install software-properties-common   официальный PPA-репозиторий Ansible
+sudo apt install -y ansible
+проверяем ansible --version
+---------------------------------------------------------------------
+
+Шаг 6 запускаем Vagrant 
+===========================================
+vagrant up
+ждем когда vagrant создаст виртуальную машину
+vagrant ssh войти в виртуальную машину exit выйти
+для того чтоб ansibe получил доступ и мог управлять нашей виртуальной машиной нужно получить к ней доступ и проверить связь.
+vagrant ssh-config 
+нас интересует HostName (ip)
+IdentityFile файл ключа для доступа к ВМ
+ansible all -m ping -i 'ip_адрес_из_строки_HostName:2222,' --user vagrant --private-key пудо_до_ключа_из_строки_IdentityFile
+--------------------------------------------------------------------
+
+Шаг 7 изменяем инвентарь по умолчанию для ansible
+===========================================
+sudo nano /etc/ansible/hosts  файла может и не быть в каталоге
+внутри пишем
+[myhosts]
+ip хоста из vagrant ssh-config  строка HostName (ip)
+сохраняем закрываем
+---------------------------------------------------------------------
+
+Шаг 8 создание сценария установки в нашем случае wordpress, т.к. joomla сайт был не доступен
+===========================================
+создаем в рабочем каталоге файл ansible.cfg с содержимым
+[defaults]
+inventory = ./hosts
+host_key_checking = False
+
+далее
+
+создаем в рабочем каталоге файл inventory.ini нужен для подключения ansible
+sudo nano inventory.ini
+[web]
+ip_целевой_вм(HostName из команды vagrant ssh-config) ansible_port=2222 ansible_user=vagrant ansible_become=yes ansible_ssh_private_key_file=пудо_до_ключа_из_строки_IdentityFile
+
+далее
+создаем папки
+wordpress/vars
+wordpress/templates
+в папке vars создаем файл vars.yml
+sudo nano vars.yml 
+добавляем содержимое для установки wordpress
+wp_domain: mysite.com
+wp_db_name: wordpress
+wp_db_user: user
+wp_db_password: password
+wp_path: /var/www/wordpress
+php_version: "8.2"
+
+далее в папаке wordpress/templates создаем шаблон
+sudo nano wordpress.conf.j2
+server {
+    listen 80;
+    server_name {{ wp_domain }} 172.25.64.1;  <-тут ip целевого сервера (вм)
+    root {{ wp_path }};
+    index index.php index.html;
+
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php{{ php_version }}-fpm.sock;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+}
+
+далее в нашей основной директории создаем файл сценария (плейбук установки)
+deploy.yml  тут писать весь сценарий не буду, всё видно в файле
+запускаем сценарий 
+ansible-playbook -i inventory.ini deploy.yml
+
+после завершения в браузере можно вписать ip виртуальной машины, откроется окно настройки wordpress
+
+если окно не открывается в VBox виртуальный адаптер работает с типом подключения NAT
+самый простой способ добавить второй адаптер с режимом "Виртуальный адаптер"
+после добавления его нужно включить в debian 
+ip a там будет адаптер down его нужно включить
+собсвтенно имя адаптера может быть другим у меня был enp0s8
+sudo ip link set enp0s8 up
+sudo dhclient enp0s8
+
+проверьте полученный ip 
+ip a 
+там будет нужный ip вводим в браузере радуемся
+
+
+
+
+
+
