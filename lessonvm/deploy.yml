@@ -1,11 +1,11 @@
 ---
-- name: Install WordPress on Ubuntu (Nginx + PHP-FPM + MySQL)
+- name: Install WordPress on debian (Nginx + PHP-FPM + MiraDB)
   hosts: web
   vars_files:
-    - wordpress/vars/vars.yml
+    - wordpress/vars/vars.yml #путь до файла vars.yml
 
   tasks:
-    - name: Update apt cache and install packages
+    - name: Update apt cache and install packages #устанавливаем пакеты
       apt:
         name:
           - nginx
@@ -23,7 +23,7 @@
         state: present
         update_cache: yes
 
-    - name: Start and enable Nginx, PHP-FPM, and MariaDB
+    - name: Start and enable Nginx, PHP-FPM, and MariaDB #стартуем сервисы
       service:
         name: "{{ item }}"
         state: started
@@ -34,13 +34,13 @@
         - mariadb
 
 
-    - name: Create WordPress database
+    - name: Create WordPress database #создаем базу данных
       community.mysql.mysql_db:
         name: "{{ wp_db_name }}"
         state: present
         login_unix_socket: /var/run/mysqld/mysqld.sock
 
-    - name: Create WordPress database user
+    - name: Create WordPress database user #создаем пользователя бд
       community.mysql.mysql_user:
         name: "{{ wp_db_user }}"
         password: "{{ wp_db_password }}"
@@ -49,12 +49,12 @@
         state: present
         login_unix_socket: /var/run/mysqld/mysqld.sock
 
-    - name: Remove corrupted WordPress archive if exists
+    - name: Remove corrupted WordPress archive if exists #у меня были неудачные попытки установить wordpress, перед повторной попыткой удалял некорректныен архив
       file:
         path: /tmp/latest.tar.gz
         state: absent
 
-    - name: Download WordPress archive
+    - name: Download WordPress archive #качаем архив wordpress
       get_url:
         url: https://wordpress.org/latest.tar.gz
         dest: /tmp/latest.tar.gz
@@ -62,7 +62,7 @@
           User-Agent: "Mozilla/5.0 (X11; Linux x86_64)"
         force: yes
 
-    - name: Create WordPress directory
+    - name: Create WordPress directory #создаем папку
       file:
         path: "{{ wp_path }}"
         state: directory
@@ -70,20 +70,20 @@
         group: www-data
         mode: "0755"
 
-    - name: Extract WordPress
+    - name: Extract WordPress #распаковываем архив в созданную папку
       unarchive:
         src: /tmp/latest.tar.gz
         dest: "{{ wp_path }}"
         remote_src: yes
         extra_opts: [--strip-components=1]
 
-    - name: Copy wp-config-sample.php to wp-config.php
+    - name: Copy wp-config-sample.php to wp-config.php #копируем конфиги
       copy:
         src: "{{ wp_path }}/wp-config-sample.php"
         dest: "{{ wp_path }}/wp-config.php"
         remote_src: yes
 
-    - name: Configure database credentials in wp-config.php
+    - name: Configure database credentials in wp-config.php #конфигурируем БД
       replace:
         path: "{{ wp_path }}/wp-config.php"
         regexp: "{{ item.regexp }}"
@@ -93,34 +93,34 @@
         - { regexp: "username_here", replace: "{{ wp_db_user }}" }
         - { regexp: "password_here", replace: "{{ wp_db_password }}" }
 
-    - name: Set ownership for WordPress directory
+    - name: Set ownership for WordPress directory #устанавливаем права
       file:
         path: "{{ wp_path }}"
         owner: www-data
         group: www-data
         recurse: yes
 
-    - name: Configure Nginx virtual host for WordPress
+    - name: Configure Nginx virtual host for WordPress #конфигурируем виртуальный хост nginx
       template:
         src: wordpress/templates/wordpress.conf.j2
         dest: /etc/nginx/sites-available/wordpress
       notify: Reload Nginx
 
-    - name: Enable WordPress site in Nginx
+    - name: Enable WordPress site in Nginx #запускаем сайт
       file:
         src: /etc/nginx/sites-available/wordpress
         dest: /etc/nginx/sites-enabled/wordpress
         state: link
       notify: Reload Nginx
 
-    - name: Disable default Nginx site
+    - name: Disable default Nginx site #отключаем сайт по умолчанию nginx
       file:
         path: /etc/nginx/sites-enabled/default
         state: absent
       notify: Reload Nginx
 
   handlers:
-    - name: Reload Nginx
+    - name: Reload Nginx #перезапускам nginx радуемся :-)
       service:
         name: nginx
         state: reloaded
